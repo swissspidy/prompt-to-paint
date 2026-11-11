@@ -20,6 +20,8 @@ import type { JudgeBackend } from '../../src/judge/backends.ts';
 import { coldFrames } from '../../src/phase.ts';
 import { findChromium } from '../../src/probe/browser.ts';
 import { serveStatic } from '../../src/static-server.ts';
+import { replayPrefixes } from '../../src/probe/replay.ts';
+import { styleLast } from '../../src/report/writes.ts';
 import type { Brief, RunResult } from '../../src/types.ts';
 
 const run = promisify(execFile);
@@ -1351,5 +1353,34 @@ test('a repeat that fails to start does not end the batch', { skip: needsBrowser
   } finally {
     squatter.close();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a streamed page shows nothing until its stylesheet has passed, and at once without one in the way', { skip: needsBrowser, timeout: 120_000 }, async () => {
+  // Half stylesheet, half content: the shape every published single-file page
+  // has. The stylesheet paints a background, which must not count as a render.
+  const css = 'body{background:#123;color:#fff}' + '.pad{margin:0}'.repeat(60);
+  const body = '<h1>Northwind Logistics</h1>' + '<p>Rotterdam depot</p>' + '<p>filler text here</p>'.repeat(30) + '<footer>Operations Desk</footer>';
+  const html = `<!doctype html><html><head><style>${css}</style></head><body>${body}</body></html>`;
+  const entities = [
+    { id: 'brand', aliases: ['Northwind'] }, { id: 'depot', aliases: ['Rotterdam'] }, { id: 'footer', aliases: ['Operations Desk'] },
+  ];
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ executablePath: findChromium() });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1800 } });
+    const styleEnds = html.indexOf('</style>') / html.length;
+    const written = await replayPrefixes(page, html, entities, 0.5, 50);
+    assert.ok(written.render! >= styleEnds, `rendered at ${written.render}, before the stylesheet ended at ${styleEnds.toFixed(2)}`);
+    assert.ok(written.render! <= styleEnds + 0.1);
+    assert.ok(written.reviewable! >= written.render!);
+    // The footer is the last thing in the file, so the page is whole only at the end.
+    assert.ok(written.complete! > 0.95);
+
+    const last = await replayPrefixes(page, styleLast(html)!, entities, 0.5, 50);
+    assert.ok(last.render! <= 0.1, `content-first rendered at ${last.render}`);
+    assert.ok(last.reviewable! < written.render!, 'reviewable before the as-written page showed anything');
+  } finally {
+    await browser.close();
   }
 });

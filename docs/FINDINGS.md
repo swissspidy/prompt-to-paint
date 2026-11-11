@@ -9,6 +9,134 @@ The published runs, with their screenshots, reports and the page each agent
 built, are under [`site/`](../site/) and replayed at
 <https://swissspidy.github.io/prompt-to-paint/>.
 
+## The ranking is page size, and the step is the write tool
+
+No new runs. This section re-reads the 54 published ones with
+[`p2p writes`](USAGE.md#what-a-first-render-is-made-of), which looks at the file
+write behind each first render instead of at the screenshots after it. It
+changes what the sections below should be taken to show.
+
+```bash
+npm run p2p -- writes site/2026-10-07-ops-dashboard/runs/*/result.json \
+  site/2026-10-08-skeleton-first/runs/*told*/result.json
+```
+
+### First render ranks how much each agent wrote
+
+With no toolchain in the agent's hands, first render is the moment one file
+write lands, and a write takes as long as its bytes take to generate. So the
+wait splits into two factors: how many bytes, and how many bytes per second.
+All 27 single-write `ops-dashboard` runs, told to render early:
+
+| agent / model | runs | first render | written before it | bytes per second of wait |
+|---|---|---|---|---|
+| Claude Code / `claude-sonnet-5-5` | 6 | **19.7s** | 5.8 kB | 290 |
+| Pi / `claude-sonnet-5-5` | 3 | 23.3s | **4.5 kB** | 199 |
+| Pi / `gpt-5.5` | 6 | 30.3s | 11.2 kB | 363 |
+| Claude Code / `claude-opus-5-5` | 6 | 34.0s | 9.0 kB | 257 |
+| Pi / `gemini-3.8-flash` | 6 | 44.5s | 16.4 kB | **378** |
+
+Medians. The rate is bytes over the whole wait, so it includes time to first
+token and any thinking.
+
+- **The slowest agent to render is the fastest writer.** Gemini 3.8 Flash
+  produced bytes quicker than anyone and came last, because it wrote 2.8x what
+  Sonnet 5.5 did.
+- **Across the 27 runs, first render correlates +0.88 with bytes written and
+  −0.30 with seconds per byte.** The same holds on `todo-app-scaffolded`
+  (+0.81 and +0.16, 15 runs). Rates span 1.9x between agents and sizes span
+  3.7x, so size decides the order.
+- **Every one of those pages scored 1.00.** The rubric cannot say whether
+  Gemini's extra 10 kB bought anything, so the leaderboards below reward writing
+  less. That may be the right call for a first draft. But it is a ranking of
+  verbosity under a saturated score, not of how fast a model or a harness is,
+  and "bigger was slower" in the three-vendor section is mostly "bigger wrote
+  more".
+
+### The blank-then-finished step belongs to the write tool
+
+Every section below treats the step as agent behaviour, and tries to change it
+by instructing the model. But the model already produces the page in order,
+over the whole wait. It is the write tool that holds the bytes back until the
+last one has arrived. A browser renders a truncated HTML document, so the
+question can be put to the pages the agents actually wrote: cut each one at 1%
+of its bytes, 2%, and so on, render every prefix, and classify it with the
+harness's own probe.
+
+Measured on the same 27 runs:
+
+| | share of the file needed, median [range] |
+|---|---|
+| anything on screen | 54% [47 – 62] |
+| reviewable (half the brief's entities) | 72% [66 – 80] |
+| every entity on screen | 100% [99 – 100] |
+
+All five agent/model pairs write the same document: the whole stylesheet first,
+about half the file, during which nothing can paint. Then the content in page
+order, with the footer last. So a second replay moves the stylesheet to the end
+of the body, changing no byte of the content or the styling, only the order:
+
+| same bytes, stylesheet last | share of the file needed, median [range] |
+|---|---|
+| anything on screen | 4% [2 – 6] |
+| reviewable | 24% [19 – 28] |
+| every entity on screen, still unstyled | 49% [41 – 59] |
+
+In seconds, if each write's bytes arrived at a constant rate from the last
+event the agent emitted before it:
+
+| agent / model | measured, first render and reviewable | streamed as written: first render / reviewable | streamed, stylesheet last: first render / reviewable |
+|---|---|---|---|
+| Claude Code / `claude-sonnet-5-5` | 19.7s | 11.9s / 14.7s | 5.4s / 8.4s |
+| Pi / `claude-sonnet-5-5` | 23.3s | 13.8s / 17.7s | 6.4s / 10.1s |
+| Pi / `gpt-5.5` | 30.3s | 19.2s / 23.8s | 4.0s / 8.8s |
+| Claude Code / `claude-opus-5-5` | 34.0s | 20.7s / 26.7s | 5.6s / 11.7s |
+| Pi / `gemini-3.8-flash` | 44.5s | 25.8s / 32.4s | 5.9s / 12.3s |
+
+What that says:
+
+- **A write tool that streamed to disk would put the same page on screen about
+  1.6x sooner** [1.5 – 1.9], with no change to the model, the prompt or the
+  token count. Skeleton-first bought 1.4–2.6x and paid for it with a finished
+  page twice as late.
+- **With the stylesheet last, every agent would have something on screen in
+  about five seconds and a reviewable page in 8–12s,** a median 2.9x sooner
+  than it was [1.7 – 4.0]. The gap between agents nearly closes, because what
+  separates them is how much they write, and the opening of every page is
+  about the same size. The price is that the page is unstyled until the write ends.
+- **So the study has been asking the model for something its tool cannot
+  deliver.** "Render early" changed nothing because one atomic write has no
+  early. Skeleton-first worked by making the model issue more writes, which is
+  why it cost a model turn per stage.
+
+**What is measured and what is estimated.** The shares are measured: real
+pages, a real browser, the same classifier as a live run, except that a prefix
+counts as rendered only when it shows text or media. Half a stylesheet can tint
+an empty page, and that is not counted. The seconds are estimated, and the
+constant-rate assumption behind them was checked once: a live Claude Code /
+Sonnet 5.5 write of this brief, traced delta by delta with
+`--include-partial-messages`, delivered 5.2 kB over 12.6s after a 5.5s lead-in,
+and its bytes were never more than 0.9s (7% of the write) off the straight
+line. One trace of one model. Pi's lead-in is the start of the assistant
+message, which includes any reasoning, so its streamed times are optimistic by
+however long the model thought before writing.
+
+**What this doesn't cover.**
+
+- **Nobody has run it.** No harness here streamed a write. The estimate needs a
+  live confirmation: a run mode that mirrors the partial tool input to disk, so
+  the ordinary prober measures it.
+- **Only HTML.** A truncated `App.jsx` does not build, so the 15 scaffolded
+  runs have nothing to replay, and a bundler would show an error overlay where
+  a static page shows half a page. Streaming helps formats that survive
+  truncation.
+- **"Reviewable" is entity coverage, which is text.** An unstyled page with half
+  the brief's names on it passes. Whether a person could usefully react to it
+  is what `p2p rate` and `p2p calibrate` exist to ask, and nobody has yet.
+- **Document order was changed by the harness, not the model.** Whether a model
+  told to put its stylesheet last writes the same page is one cheap experiment,
+  and it only matters once a write is streamed.
+
 ## Skeleton first turns the step into a curve
 
 **[Leaderboard →](https://swissspidy.github.io/prompt-to-paint/2026-10-08-skeleton-first/)** ·
