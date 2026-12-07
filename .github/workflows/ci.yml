@@ -35,7 +35,7 @@ jobs:
           # including whatever the dependency tree brought with it.
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # The same file `nvm use` reads, so CI and a contributor's checkout
           # cannot drift apart, and the next LTS cutover needs no edit here.
