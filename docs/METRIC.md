@@ -594,6 +594,16 @@ decomposition of the latency beside the curve.
 - **One run is not a measurement.** Agent runs vary substantially. Repeat and
   report a distribution; the harness produces one run per invocation and makes
   no attempt to hide that.
+- **First render is confounded with output length.** Where the agent has no
+  toolchain to run, the wait for a first render is the bytes it wrote divided by
+  the rate it wrote them at, and on the published runs the bytes decide the
+  order. An agent that writes a third as much renders first, and a rubric on
+  which everyone scores 1.00 cannot say whether the rest was worth waiting for.
+  `p2p writes` reports the two factors apart.
+- **The step is partly the write tool.** A file write lands whole, so a page
+  composed over thirty seconds is invisible for thirty seconds whatever the
+  model does. The curve measures the agent and its tool together, and an
+  instruction to the model can only change the model's half.
 - **Entity coverage is text-only.** It does not see text inside images, canvas,
   shadow DOM, or cross-origin iframes. A brief whose content is image-rendered
   will under-report coverage and therefore over-report TTFRR.

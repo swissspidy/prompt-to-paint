@@ -73,6 +73,16 @@ driving Claude, GPT and Gemini models. Full write-ups are in
   agent's hands, model time was over 99% of every run.
 - **Follow-up edits are an order of magnitude faster than the first render.**
   Most landed in 2–3s with a single tool call.
+- **The first-render ranking is mostly page size.** Across 27 dashboard runs,
+  first render correlates +0.88 with the bytes each agent wrote and −0.30 with
+  how slowly it wrote them. The agent that generated fastest rendered last,
+  because it wrote 2.8x as much, and every page scored 1.00.
+- **The step belongs to the write tool as much as to the agent.** Replaying
+  each page as a growing prefix of its bytes: streamed to disk as the model
+  wrote it, the same page would be on screen after 54% of the file. With the
+  stylesheet moved last, after 4%, and reviewable after 24%. That is an
+  estimated 8–12s to a reviewable page for every agent, against a measured
+  20–45s, for no extra tokens. Nobody has run it live yet.
 - **The rubric saturates.** Every run told to render early scored 1.00. Once
   each criterion is met, the score can't tell a better page from a worse one.
   `p2p pairwise` compares consecutive states directly. On the dashboard, none
@@ -116,6 +126,10 @@ npm run p2p -- race runs/*/result.json
 
 # is the curve doing any work, or is every run a step?
 npm run p2p -- trajectory runs/*/result.json
+
+# is first render the model's speed or the size of what it wrote, and what
+# would a streamed file write have put on screen sooner?
+npm run p2p -- writes runs/*/result.json
 ```
 
 `--unsafe` passes `--dangerously-skip-permissions` to Claude Code, which
@@ -157,6 +171,9 @@ Details are in [docs/USAGE.md](docs/USAGE.md#which-agents-this-works-with).
 - **Check the shape before trusting an AUC.** When every curve is a step, AUC
   is just final score and first render in disguise. `p2p trajectory` says
   whether that is the case.
+- **Check what a first-render ranking is made of.** With no toolchain in the
+  loop it is bytes written divided by write rate, and so far the bytes have
+  decided the order. `p2p writes` splits the two.
 - **Judges differ at the margin**, and a stricter one can turn a step into a
   curve. Runs scored by different judges are refused in one ranking.
 - **The protocol is part of the measurement.** Every agent gets the same

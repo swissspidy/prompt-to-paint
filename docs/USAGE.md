@@ -290,6 +290,40 @@ each replay (▲ better, ● same, ▼ worse), the judge's note as the replay pa
 each one, and a **Later changes** column. They are reported beside the scores
 and never change them: no AUC moves because of this.
 
+### What a first render is made of
+
+`p2p trajectory` asks whether the curve has a shape. `p2p writes` asks why it
+usually does not, by reading the file write behind each first render out of the
+agent's event stream:
+
+```bash
+npm run p2p -- writes runs/*/result.json
+```
+
+It prints two things.
+
+**How much each agent wrote, and how fast.** First render is split into the
+bytes written before it and the bytes per second of waiting, with the
+correlation of first render against each. When the order follows the bytes and
+not the rate, the ranking is one of output length, and the report says so.
+Quote it beside any first-render ranking whose scores are all equal.
+
+**What a streamed write would have shown.** For each run that put its page on
+screen with a single HTML write, the page is replayed as a growing prefix of
+its own bytes in a real browser, to find the share of the file that had to
+exist before anything rendered, before it was reviewable, and before it was
+whole. The same is done with the stylesheet moved to the end of the body. Those
+shares are measurements of the document. The times beside them are estimates:
+they assume the write's bytes arrived at a constant rate from the last event
+the agent emitted before it.
+
+Runs that built their page in stages, or whose first write was not HTML, are
+listed with the reason and not replayed. `--no-replay` prints the first table
+alone and needs no browser, `--steps` sets the number of prefixes (default 100,
+so shares resolve to 1%), and `--json <file>` writes the whole report. Tool
+arguments are read from the Claude Code and Pi event streams; an `exec` agent
+records none, so its runs report no bytes.
+
 ## Recovering an interrupted run
 
 `result.json` is assembled once, after the browser and the agent are torn down.

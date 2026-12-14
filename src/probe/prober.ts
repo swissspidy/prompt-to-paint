@@ -47,7 +47,7 @@ export interface ProberOptions {
   analyze?: (text: string) => { entityCoverage: number; entitiesFound: string[] };
 }
 
-interface PageObservation {
+export interface PageObservation {
   /** Text inside the viewport. What the judge can see, so what counts. */
   text: string;
   /** Characters of text outside it -- present in the DOM, below the fold. */

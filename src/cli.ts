@@ -24,6 +24,7 @@ import { renderCompareText, renderCompareHtml, IncomparableRunsError } from './r
 import { renderLeaderboard, renderLeaderboardText } from './report/leaderboard.ts';
 import { renderRace } from './report/race.ts';
 import { trajectory, renderTrajectory } from './report/trajectory.ts';
+import { describeWrites, styleLast, writeStartMs, writesReport, renderWrites, type RunWrites } from './report/writes.ts';
 import {
   buildSegments, inferIntervalMs, renderConcat, ffmpegArgs, resolveShot, writeBlankFrame, timelineSpanMs,
 } from './report/video.ts';
@@ -79,6 +80,10 @@ prompt-to-paint -- how long until an agent renders something you can react to
                                             state it replaced: better, same or worse?
   p2p trajectory <result.json...>           does the curve carry anything that
                                             finalScore and first render do not?
+  p2p writes   <result.json...> [--no-replay] [--steps <n>] [--json <file>]
+                                            is first render the model's speed or the
+                                            size of what it wrote, and what would a
+                                            streamed file write have shown sooner?
   p2p rate     <runDir...> [--out <file>]   blinded sheet asking a person which
                                             frames they could give feedback on
   p2p calibrate <ratings.json> <runDir...>  check reviewableThreshold against
@@ -452,6 +457,81 @@ async function main(): Promise<void> {
     const runs: RunResult[] = [];
     for (const file of files) runs.push(JSON.parse(await readFile(file, 'utf8')) as RunResult);
     console.log(renderTrajectory(trajectory(runs)));
+    return;
+  }
+
+  if (cmd === 'writes') {
+    // What a first render is made of: how much the agent wrote, how fast, and
+    // how much of that file had to exist before a browser could show anything.
+    const { values: flags, positionals: files } = parse({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        brief: { type: 'string' },
+        steps: { type: 'string' },
+        json: { type: 'string' },
+        'no-replay': { type: 'boolean' },
+      },
+    });
+    if (!files.length) fail('writes needs at least one result.json');
+    const steps = Number(flags.steps ?? 100);
+    if (!Number.isInteger(steps) || steps < 2 || steps > 1000) fail('--steps must be a whole number from 2 to 1000');
+    const described: Array<{ run: RunResult; w: RunWrites }> = [];
+    for (const file of files) {
+      const run = JSON.parse(await readFile(file, 'utf8')) as RunResult;
+      described.push({ run, w: describeWrites(run) });
+    }
+    const toReplay = flags['no-replay'] ? [] : described.filter((d) => d.w.page);
+    if (toReplay.length) {
+      const { chromium } = await import('playwright');
+      const { findChromium } = await import('./probe/browser.ts');
+      const { replayPrefixes } = await import('./probe/replay.ts');
+      const browser = await chromium.launch({ executablePath: findChromium() });
+      try {
+        let done = 0;
+        for (const { run, w } of toReplay) {
+          process.stderr.write(`\r  replaying ${++done}/${toReplay.length}`);
+          const briefPath = flags.brief || run.briefPath || bundledBrief(run.brief);
+          let brief;
+          try {
+            brief = await loadBrief(existsSync(briefPath) ? briefPath : bundledBrief(run.brief));
+          } catch (e) {
+            w.noReplay = `could not load its brief (${(e as Error).message.split('\n')[0]}); pass --brief`;
+            w.page = null;
+            continue;
+          }
+          const page = await browser.newPage({ viewport: run.viewport });
+          try {
+            const html = w.page!.content!;
+            const reordered = styleLast(html);
+            w.replay = {
+              path: w.page!.path,
+              bytes: w.page!.bytes,
+              startMs: writeStartMs(run.agentEvents, w.page!.tMs),
+              writeMs: w.page!.tMs,
+              asWritten: await replayPrefixes(page, html, brief.entities, brief.reviewableThreshold, steps),
+              styleLast: reordered === null
+                ? null
+                : await replayPrefixes(page, reordered, brief.entities, brief.reviewableThreshold, steps),
+            };
+          } finally {
+            await page.close();
+          }
+        }
+        process.stderr.write('\r' + ' '.repeat(40) + '\r');
+      } finally {
+        await browser.close();
+      }
+    }
+    const report = writesReport(described.map((d) => d.w));
+    console.log(renderWrites(report));
+    if (flags.json) {
+      // The page source is in result.json already; a second copy per run here
+      // would be most of the file.
+      const lean = { ...report, runs: report.runs.map((r) => ({ ...r, page: r.page ? { ...r.page, content: null } : null })) };
+      await writeJsonAtomic(resolve(flags.json), lean);
+      console.log(`  writes: ${resolve(flags.json)}\n`);
+    }
     return;
   }
 
