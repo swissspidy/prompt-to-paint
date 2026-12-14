@@ -23,7 +23,7 @@
     "@ai-sdk/google": "^4.0.138",
     "@ai-sdk/openai": "^4.0.133",
     "ai": "^7.1.4",
-    "playwright": "^1.65.2",
+    "playwright": "^1.66.0",
     "pngjs": "^7.0.0"
   },
   "devDependencies": {
